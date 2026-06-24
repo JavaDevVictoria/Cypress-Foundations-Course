@@ -47,3 +47,45 @@ timers to keep a slide visible:
 
 General principle: keep tests simple. A single `cy.get` + `.click()` beats any
 amount of timer manipulation.
+
+### Navbar hydration caveat — cart and cart-count tests
+
+`NavigationWrapper` (`app/components/NavigationWrapper.tsx`) loads the navbar
+with `next/dynamic(..., { ssr: false })` and no loading fallback. This means
+the entire navbar — including the cart link and the `[data-testid=cart-count]`
+badge — is absent from first paint and only appears after the JS chunk loads
+and hydrates in the browser.
+
+In `next dev`, the first route load also triggers on-demand compilation, which
+can easily exceed Cypress's default 4-second command timeout.
+
+Consequences for any test that touches the cart or the navbar:
+
+1. **Wait for the navbar before interacting.** Clicks that land before
+   hydration are lost because React's event handler is not yet attached.
+   Always wait for a stable navbar element to be visible before clicking.
+
+2. **Use the cart link as the hydration signal, not `cart-count`.** The
+   `[data-testid=cart-count]` badge is conditionally rendered only when
+   `itemCount > 0`, so it cannot confirm the navbar has loaded before an
+   action. The cart link (`<a href="/cart">` in `Navigation.tsx`) is always
+   rendered once hydration completes and is the reliable signal.
+
+3. **Use an extended timeout on the navbar wait:**
+   ```ts
+   cy.get('a[href="/cart"]', { timeout: 15000 }).should("be.visible");
+   ```
+
+4. **Set a viewport of at least 640px wide.** The cart link lives inside a
+   `hidden sm:flex` container in `Navigation.tsx`; below the Tailwind `sm`
+   breakpoint (640px) it is `display:none` and never becomes visible:
+   ```ts
+   cy.viewport(1280, 720);
+   ```
+
+Note: the underlying fragility is the `ssr:false` navbar with no loading
+fallback. A more durable fix — removing `ssr:false`, adding a loading
+fallback, or adding a stable `data-testid` to the navbar wrapper — would
+eliminate the need for the extended timeout and the hydration-signal pattern.
+That is an app change requiring an architectural decision; route it through the
+architect rather than working around it in tests.
