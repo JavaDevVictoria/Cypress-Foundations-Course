@@ -90,6 +90,44 @@ eliminate the need for the extended timeout and the hydration-signal pattern.
 That is an app change requiring an architectural decision; route it through the
 architect rather than working around it in tests.
 
+### Navbar re-renders after cart mutations — wait at the click site, not only in beforeEach
+
+The `ssr:false` navbar does not just mount late — it also re-renders every time
+cart state changes. Each `addToCart` call triggers a re-render of the entire
+navbar via `CartContext`. During those re-renders the `<Link>` DOM node can
+briefly detach and reattach, which means the click handler is momentarily
+unregistered.
+
+A hydration wait placed only in `beforeEach` is consumed at page load. By the
+time a test clicks the cart link after an `addToCart` loop (N re-renders have
+occurred since `beforeEach` ran), React may not yet have reattached the click
+handler. Cypress will report the click command as passed, but the handler was
+never called — a one-shot, lost click that no assertion timeout can recover.
+
+**Symptom signature:** `cy.url().should("include", "/cart")` times out while
+the URL stays on `/shop` or `/shop/seasonal`, even though the click "passed".
+This means the click was lost, not that navigation was slow. Increasing the
+`cy.url()` timeout will not help; fix the click instead.
+
+**Fix — wait for the link to be visible at the click site:**
+
+```ts
+cy.get('a[href="/cart"]', { timeout: 15000 }).should("be.visible").click();
+```
+
+This forces Cypress to retry until the element is stable immediately before
+clicking, catching the window where React has reattached the handler after
+the final re-render.
+
+Selector note: use the precise attribute selector `a[href="/cart"]` rather than
+`cy.contains("a", "Cart")`. The text-based form is order- and content-dependent
+and more likely to match partial or duplicate text nodes during re-renders.
+
+**General principle:** keep the `beforeEach` hydration wait (it stabilises
+earlier interactions), but also add a wait-then-click at every navbar click site
+that follows a cart mutation. The `beforeEach` wait alone is not sufficient once
+cart state has changed.
+
 ### Pies-of-the-month list — aliasing async-streamed elements
 
 `PiesOfTheMonth` (`app/components/PiesOfTheMonth.tsx`, used in `app/page.tsx`)
