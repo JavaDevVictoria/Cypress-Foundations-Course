@@ -1,0 +1,116 @@
+# azure-pipelines.yml
+# Cypress E2E pipeline for the Bethany's Pie Shop Next.js application.
+# Runs on push to main and on all pull requests targeting main.
+
+trigger:
+  branches:
+    include:
+      - main
+
+pr:
+  branches:
+    include:
+      - main
+
+pool:
+  vmImage: ubuntu-latest
+
+variables:
+  # npm_config_cache caches the npm content cache (not node_modules directly).
+  # Microsoft discourages caching node_modules; npm ci rebuilds it from the
+  # content cache, which is fast and produces a clean, reproducible install.
+  npm_config_cache: $(Pipeline.Workspace)/.npm
+
+  # To use Cypress Cloud recording, store CYPRESS_RECORD_KEY in a Library
+  # variable group, mark it as a secret, and reference it as $(cypressRecordKey).
+  # Then add --record to the cypress run command below and map the variable in
+  # the env: block of that script step.
+
+steps:
+  # Install the specified Node.js version via the Azure Pipelines tool cache.
+  - task: NodeTool@0
+    inputs:
+      versionSpec: '22.x'
+    displayName: 'Install Node.js 22.x (LTS)'
+
+  # Cache the npm content cache between pipeline runs.
+  # The key includes Agent.OS so Linux and Windows agents have separate caches.
+  - task: Cache@2
+    inputs:
+      key: 'npm | "$(Agent.OS)" | package-lock.json'
+      restoreKeys: |
+        npm | "$(Agent.OS)"
+      path: $(npm_config_cache)
+    displayName: 'Cache npm content cache'
+
+  # Cache the Cypress binary separately — it is a large download (~200 MB) and
+  # is stored in ~/.cache/Cypress independently of node_modules.
+  - task: Cache@2
+    inputs:
+      key: 'cypress | "$(Agent.OS)" | package-lock.json'
+      restoreKeys: |
+        cypress | "$(Agent.OS)"
+      path: $(HOME)/.cache/Cypress
+    displayName: 'Cache Cypress binary'
+
+  # Install exact dependency versions from package-lock.json.
+  - script: npm ci
+    displayName: 'Install dependencies'
+
+  # Compile the Next.js app to .next/ for production serving.
+  # Required before running `npm run start`.
+  - script: npm run build
+    displayName: 'Build application'
+
+  # start-server-and-test starts the server, waits for http://localhost:3000 to
+  # return HTTP 2xx, runs the cypress command, then shuts the server down.
+  # 'start' maps to `npm run start` (Next.js production server, requires build).
+  # Use 'dev' to map to `npm run dev` (dev server, no prior build needed).
+  #
+  # To record to Cypress Cloud, add --record to the cypress run command and
+  # inject CYPRESS_RECORD_KEY via the env block:
+  #   env:
+  #     CYPRESS_RECORD_KEY: $(cypressRecordKey)
+  - script: >
+      npx start-server-and-test
+      start
+      http://localhost:3000
+      "npx cypress run --reporter cypress-multi-reporters --reporter-options configFile=reporter-config.json"
+    displayName: 'Run Cypress E2E tests'
+    env:
+      CI: 'true'
+
+  # Publish JUnit XML results to the Tests tab in the pipeline UI.
+  # condition: always() ensures this runs even when the Cypress step fails,
+  # so you always get test result data from a failing run.
+  - task: PublishTestResults@2
+    condition: always()
+    continueOnError: true
+    inputs:
+      testResultsFormat: 'JUnit'
+      testResultsFiles: 'cypress/results/*.xml'
+      mergeTestResults: true
+      testRunTitle: 'Cypress E2E'
+    displayName: 'Publish test results'
+
+  # Publish Cypress screenshots (captured on test failure) as a pipeline artifact.
+  # continueOnError: true because the directory may not exist on a fully-passing
+  # run (Cypress only creates it when at least one test fails).
+  - task: PublishBuildArtifacts@1
+    condition: always()
+    continueOnError: true
+    inputs:
+      pathtoPublish: 'cypress/screenshots'
+      artifactName: 'cypress-screenshots'
+    displayName: 'Publish screenshots'
+
+  # Publish Cypress videos (one per spec file) as a pipeline artifact.
+  # continueOnError: true for the same reason as screenshots above — the
+  # directory is absent when video recording is disabled or no specs ran.
+  - task: PublishBuildArtifacts@1
+    condition: always()
+    continueOnError: true
+    inputs:
+      pathtoPublish: 'cypress/videos'
+      artifactName: 'cypress-videos'
+    displayName: 'Publish videos'

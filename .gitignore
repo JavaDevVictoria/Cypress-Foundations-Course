@@ -6,6 +6,11 @@
 # testing
 /coverage
 
+# cypress test artifacts — do not commit results, screenshots, or videos
+/cypress/results
+/cypress/screenshots
+/cypress/videos
+
 # next.js
 /.next/
 /out/
