@@ -1,5 +1,5 @@
-describe('navigation spec', () => {
-  it('passes', () => {
-    cy.visit('/')
-  })
-})
+describe("navigation spec", () => {
+  it("passes", () => {
+    cy.visit("/");
+  });
+});

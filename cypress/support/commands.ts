@@ -37,18 +37,21 @@
 // }
 
 declare namespace Cypress {
-    interface Chainable<Subject = any> {
-        reviewCart(itemCount: number): Chainable<Subject>
-    }
+  interface Chainable<Subject = any> {
+    reviewCart(itemCount: number): Chainable<Subject>;
+  }
 }
 
 Cypress.Commands.add("reviewCart", (itemCount: number) => {
-    // Review cart page
-      cy.get('a[href="/cart"]', { timeout: 15000 }).should("be.visible").click();
-      cy.url({ timeout: 15000 }).should("include", "/cart");
-      cy.get("[data-testid=cart-items]", { timeout: 15000 }).should("have.length", itemCount);
-      cy.get("[data-testid=cart-items]").each(($item) => {
-        cy.wrap($item).find("h3").should("exist"); // Pie name
-        cy.wrap($item).find("p").contains("$").should("exist"); // Price
-      });
+  // Review cart page
+  cy.get('a[href="/cart"]', { timeout: 15000 }).should("be.visible").click();
+  cy.url({ timeout: 15000 }).should("include", "/cart");
+  cy.get("[data-testid=cart-items]", { timeout: 15000 }).should(
+    "have.length",
+    itemCount,
+  );
+  cy.get("[data-testid=cart-items]").each(($item) => {
+    cy.wrap($item).find("h3").should("exist"); // Pie name
+    cy.wrap($item).find("p").contains("$").should("exist"); // Price
+  });
 });
